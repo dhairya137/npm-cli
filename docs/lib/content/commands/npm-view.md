@@ -108,6 +108,16 @@ This will show which version of `jsdom` was required by each matching version of
 npm view yui3@'>0.5.4' dependencies.jsdom
 ```
 
+When `--before` or `--min-release-age` is set, only versions published on or before the cutoff are considered, the same way [`npm install`](/commands/npm-install) selects versions.
+A dist-tag whose version was published after the cutoff resolves to the newest version published before it, and a range only matches versions published before the cutoff.
+For example, this shows the version that `npm install connect@latest --before=2020-01-01` would install:
+
+```bash
+npm view connect@latest version --before=2020-01-01
+```
+
+If no version was published before the cutoff, or none of them matches the range, the command fails with the same error `npm install` would.
+
 To show the `connect` package version history, you can do this:
 
 ```bash

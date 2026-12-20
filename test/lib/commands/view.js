@@ -9,6 +9,7 @@ process.stdout.columns = undefined
 
 // 3 days. its never yesterday and never a week ago
 const yesterday = new Date(Date.now() - 1000 * 60 * 60 * 24 * 3)
+const daysAgo = d => new Date(Date.now() - 1000 * 60 * 60 * 24 * d).toISOString()
 
 const packument = (nv, opts) => {
   if (!opts.fullMetadata) {
@@ -76,6 +77,34 @@ const packument = (nv, opts) => {
             fileCount: 1,
             unpackedSize: 1000,
           },
+        },
+      },
+    },
+    // `latest` was published after the other versions, so a release-age
+    // cutoff between them makes the `latest` dist-tag fall back to `1.1.0`
+    magenta: {
+      _id: 'magenta',
+      name: 'magenta',
+      'dist-tags': {
+        latest: '2.0.0',
+      },
+      time: {
+        '1.0.0': daysAgo(7),
+        '1.1.0': daysAgo(7),
+        '2.0.0': yesterday.toISOString(),
+      },
+      versions: {
+        '1.0.0': {
+          name: 'magenta',
+          version: '1.0.0',
+        },
+        '1.1.0': {
+          name: 'magenta',
+          version: '1.1.0',
+        },
+        '2.0.0': {
+          name: 'magenta',
+          version: '2.0.0',
         },
       },
     },
@@ -787,6 +816,84 @@ t.test('throws when version not matched', async t => {
   await t.rejects(
     npm.exec('view', ['blue@2.0.0']),
     { code: 'E404', pkgid: 'blue@2.0.0', message: 'No match found for version 2.0.0' }
+  )
+})
+
+t.test('package with --before falls back from a dist-tag published after it', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, {
+    config: { before: daysAgo(4) },
+  })
+  await view.exec(['magenta@latest', 'version'])
+  t.equal(joinedOutput(), '1.1.0', 'resolves the tag to the newest version published before the cutoff')
+})
+
+t.test('package with --before only matches versions published before it', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, {
+    config: { before: daysAgo(4), json: true },
+  })
+  await view.exec(['magenta@>=1.0.0', 'version'])
+  t.strictSame(
+    JSON.parse(joinedOutput()),
+    ['1.0.0', '1.1.0'],
+    'leaves out the version published after the cutoff'
+  )
+})
+
+t.test('package with --before and no time attribute', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, { config: { before: daysAgo(30) } })
+  await view.exec(['gray', 'version'])
+  t.equal(joinedOutput(), '1.1.0', 'versions without publish times are not filtered out')
+})
+
+t.test('package with --min-release-age falls back from a dist-tag published too recently', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, { config: { 'min-release-age': 5 } })
+  await view.exec(['magenta', 'version'])
+  t.equal(joinedOutput(), '1.1.0', 'resolves the default tag to the newest version old enough')
+})
+
+t.test('package with --min-release-age keeps a dist-tag published long enough ago', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, { config: { 'min-release-age': 1 } })
+  await view.exec(['magenta', 'version'])
+  t.equal(joinedOutput(), '2.0.0', 'resolves the default tag to its own version')
+})
+
+t.test('package with --before and --min-release-age-exclude keeps the dist-tag', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, {
+    config: { before: daysAgo(4), 'min-release-age-exclude': 'magenta' },
+  })
+  await view.exec(['magenta@latest', 'version'])
+  t.equal(joinedOutput(), '2.0.0', 'exempt packages are not filtered by the cutoff')
+})
+
+t.test('throws when nothing was published before the cutoff', async t => {
+  const { npm } = await loadMockNpm(t, { config: { before: daysAgo(30) } })
+  await t.rejects(npm.exec('view', ['magenta@latest', 'version']), {
+    code: 'ENOVERSIONS',
+    message: 'No versions available for magenta',
+  })
+})
+
+t.test('throws when only versions published after the cutoff match the range', async t => {
+  const { npm } = await loadMockNpm(t, { config: { before: daysAgo(4) } })
+  await t.rejects(npm.exec('view', ['magenta@^2.0.0', 'version']), {
+    code: 'ETARGET',
+    message: /^No matching version found for magenta@\^2\.0\.0 with a date before /,
+  })
+})
+
+t.test('package without --before keeps the dist-tag version', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t)
+  await view.exec(['magenta@latest', 'version'])
+  t.equal(joinedOutput(), '2.0.0', 'resolves the dist-tag to its own version')
+})
+
+t.test('package without --before matches every version in the range', async t => {
+  const { view, joinedOutput } = await loadMockNpm(t, { config: { json: true } })
+  await view.exec(['magenta@>=1.0.0', 'version'])
+  t.strictSame(
+    JSON.parse(joinedOutput()),
+    ['1.0.0', '1.1.0', '2.0.0'],
+    'matches every version in the range'
   )
 })
 
